@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Plain http is allowed, as in other media apps: LAN / BDIX file servers and
+    some provider streams are only served over http, and the native player
+    (HttpURLConnection) refuses them otherwise. The base configuration also
+    supplements trusted public roots for old TVs.
+-->
+<network-security-config>
+    <!-- Supplement outdated TV CA stores without accepting arbitrary certificates. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/trusted_roots" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

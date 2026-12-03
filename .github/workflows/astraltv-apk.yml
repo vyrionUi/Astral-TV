@@ -1,0 +1,69 @@
+name: Build AstralTV APK
+
+# Manual only. Run it from the Actions tab, or from a terminal (Termux works):
+#   gh workflow run astraltv-apk.yml -f build_type=release
+# The APK appears as an artifact on the run page when it finishes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "APK build type"
+        type: choice
+        options:
+          - release
+          - debug
+        default: release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: astraltv-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.44.7"
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        # The proprietary Discord SDK is gitignored, so CI builds without it.
+        env:
+          ZANGETSU_NO_DISCORD: "1"
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: flutter build apk --$BUILD_TYPE
+
+      - name: Name the APK
+        env:
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*//; s/\+.*//')
+          mkdir -p out
+          cp "build/app/outputs/flutter-apk/app-${BUILD_TYPE}.apk" "out/AstralTV-v${VERSION}-${BUILD_TYPE}.apk"
+          ls -la out
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AstralTV-apk
+          path: out/*.apk
+          retention-days: 30
