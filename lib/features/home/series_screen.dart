@@ -435,11 +435,13 @@ class _Backdrop extends StatelessWidget {
             cacheManager: AppImageCache.manager,
             httpHeaders: cover!.coverHeaders,
             fit: BoxFit.cover,
+            // Heavily blurred backdrop: decoding it at full size is wasted work.
+            memCacheWidth: 360,
           )
         else
           Container(color: AppColors.surface),
         BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
           child: Container(color: Colors.black.withValues(alpha: 0.1)),
         ),
         DecoratedBox(

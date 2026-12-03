@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -36,77 +37,225 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-/// Launch animation: the letters of ASTRAL appear one after another. Nothing
-/// else is drawn.
+/// Launch animation: a katana slash cuts the screen on a diagonal, the two
+/// halves part with a red glow, and the AstralTV wordmark is written across
+/// the cut before the seam closes. One controller, one light painter and no
+/// blur filters, so it stays smooth on weak phones. Once it finishes the
+/// controller stops and nothing repaints while boot keeps running.
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  static const _letters = ['A', 'S', 'T', 'R', 'A', 'L'];
+  static const _wordmark = 'assets/icon/wordmark.png';
+  static const _wordmarkAspect = 581 / 115;
 
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1800),
+    duration: const Duration(milliseconds: 2400),
   )..forward();
 
-  /// One curve per letter, each starting a little after the previous one.
-  late final List<CurvedAnimation> _letterAnims = [
-    for (var i = 0; i < _letters.length; i++)
-      CurvedAnimation(
-        parent: _c,
-        curve: Interval(
-          0.08 + i * 0.1,
-          0.08 + i * 0.1 + 0.35,
-          curve: Curves.easeOutCubic,
-        ),
-      ),
-  ];
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    precacheImage(const AssetImage(_wordmark), context);
+  }
 
   @override
   void dispose() {
-    for (final a in _letterAnims) {
-      a.dispose();
-    }
     _c.dispose();
     super.dispose();
   }
 
+  static double _seg(double t, double a, double b, [Curve curve = Curves.linear]) {
+    if (t <= a) return 0;
+    if (t >= b) return 1;
+    return curve.transform((t - a) / (b - a));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final fontSize = (width * 0.13).clamp(48.0, 96.0);
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < _letters.length; i++)
-              AnimatedBuilder(
-                animation: _letterAnims[i],
-                builder: (context, _) {
-                  final t = _letterAnims[i].value;
-                  return Opacity(
-                    opacity: t,
-                    child: Transform.translate(
-                      offset: Offset(0, 16 * (1 - t)),
-                      child: Text(
-                        _letters[i],
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: fontSize,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: fontSize * 0.08,
-                          height: 1.0,
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final size = Size(box.maxWidth, box.maxHeight);
+          final line = _SlashLine(size);
+          final wmW = math.min(size.width * 0.74, 440.0);
+          final wmH = wmW / _wordmarkAspect;
+          final upperClip = _HalfClipper(line, true);
+          final lowerClip = _HalfClipper(line, false);
+          return RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (context, _) {
+                final t = _c.value;
+                final slash = _seg(t, 0.0, 0.2, Curves.easeOutCubic);
+                final open = _seg(t, 0.18, 0.34, Curves.easeOut);
+                final close = _seg(t, 0.55, 0.85, Curves.easeInOut);
+                final gap = open * (1 - close);
+                final write = _seg(t, 0.30, 0.78, Curves.easeInOutCubic);
+                final fade = 1 - _seg(t, 0.82, 1.0);
+                final off = gap * 8.0;
+
+                Widget half(CustomClipper<Path> clip, Offset dir) {
+                  return Transform.translate(
+                    offset: dir * off,
+                    child: ClipPath(
+                      clipper: clip,
+                      child: Center(
+                        child: SizedBox(
+                          width: wmW,
+                          height: wmH,
+                          child: ClipRect(
+                            clipper: _RevealClipper(write),
+                            child: Image.asset(
+                              _wordmark,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.medium,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   );
-                },
-              ),
-          ],
-        ),
+                }
+
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (write > 0) ...[
+                      half(upperClip, line.nUp),
+                      half(lowerClip, -line.nUp),
+                    ],
+                    CustomPaint(
+                      painter: _SlashPainter(line, slash, gap, fade),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
       ),
     );
   }
+}
+
+/// Diagonal cut across the screen, rising to the right.
+class _SlashLine {
+  _SlashLine(Size s)
+    : p0 = Offset(-s.width * 0.06, s.height * 0.62),
+      p1 = Offset(s.width * 1.06, s.height * 0.36) {
+    final d = p1 - p0;
+    u = d / d.distance;
+    nUp = Offset(u.dy, -u.dx);
+  }
+
+  final Offset p0;
+  final Offset p1;
+  late final Offset u;
+
+  /// Unit normal pointing to the upper side of the cut.
+  late final Offset nUp;
+}
+
+class _HalfClipper extends CustomClipper<Path> {
+  _HalfClipper(this.line, this.upper);
+  final _SlashLine line;
+  final bool upper;
+
+  @override
+  Path getClip(Size size) {
+    final n = upper ? line.nUp : -line.nUp;
+    const big = 4000.0;
+    final a = line.p0 - line.u * big;
+    final b = line.p1 + line.u * big;
+    return Path()
+      ..moveTo(a.dx, a.dy)
+      ..lineTo(b.dx, b.dy)
+      ..lineTo(b.dx + n.dx * big, b.dy + n.dy * big)
+      ..lineTo(a.dx + n.dx * big, a.dy + n.dy * big)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_HalfClipper old) =>
+      old.upper != upper || old.line.p0 != line.p0 || old.line.p1 != line.p1;
+}
+
+class _RevealClipper extends CustomClipper<Rect> {
+  _RevealClipper(this.fraction);
+  final double fraction;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * fraction, size.height);
+
+  @override
+  bool shouldReclip(_RevealClipper old) => old.fraction != fraction;
+}
+
+class _SlashPainter extends CustomPainter {
+  _SlashPainter(this.line, this.slash, this.gap, this.fade);
+  final _SlashLine line;
+  final double slash;
+  final double gap;
+  final double fade;
+
+  static const _red = Color(0xFFFF2B3A);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (slash <= 0 || fade <= 0) return;
+    final head = Offset.lerp(line.p0, line.p1, slash)!;
+
+    // Light spilling out of the opened cut.
+    if (gap > 0) {
+      final g = gap * 9.0;
+      final n = line.nUp * g;
+      final strip = Path()
+        ..moveTo(line.p0.dx + n.dx, line.p0.dy + n.dy)
+        ..lineTo(head.dx + n.dx, head.dy + n.dy)
+        ..lineTo(head.dx - n.dx, head.dy - n.dy)
+        ..lineTo(line.p0.dx - n.dx, line.p0.dy - n.dy)
+        ..close();
+      canvas.drawPath(
+        strip,
+        Paint()..color = _red.withValues(alpha: 0.85 * fade),
+      );
+    }
+
+    Paint stroke(double w, Color c) => Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w
+      ..color = c;
+
+    canvas.drawLine(
+      line.p0,
+      head,
+      stroke(10 + gap * 14, _red.withValues(alpha: 0.28 * fade)),
+    );
+    canvas.drawLine(
+      line.p0,
+      head,
+      stroke(4 + gap * 6, _red.withValues(alpha: 0.8 * fade)),
+    );
+    canvas.drawLine(
+      line.p0,
+      head,
+      stroke(2, Colors.white.withValues(alpha: fade)),
+    );
+    if (slash < 1) {
+      canvas.drawCircle(
+        head,
+        6,
+        Paint()..color = Colors.white.withValues(alpha: 1 - slash),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SlashPainter old) =>
+      old.slash != slash || old.gap != gap || old.fade != fade;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
