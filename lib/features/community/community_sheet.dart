@@ -11,7 +11,6 @@ import '../../core/theme/app_text.dart';
 import '../../core/tv/tv_alert_dialog.dart' show TvFocusClaim;
 import '../../core/tv/tv_list_focusable.dart';
 
-const _telegramUrl = 'https://t.me/ZangetsuStream';
 const _discordUrl = kDiscordInviteUrl;
 const _flagsBox = 'app_flags';
 const _seenKey = 'communitySheetSeen';
@@ -134,21 +133,11 @@ class _CommunitySheetState extends State<_CommunitySheet> {
             const SizedBox(height: 22),
             _linkButton(
               context,
-              icon: Icons.send_rounded,
-              label: 'Telegram  ·  @ZangetsuStream',
-              color: const Color(0xFF229ED9),
-              url: _telegramUrl,
-              autofocus: isTv, // first button gets D-pad focus on TV
-              isTv: isTv,
-            ),
-            const SizedBox(height: 12),
-            _linkButton(
-              context,
               icon: Icons.forum_rounded,
               label: 'Discord',
               color: const Color(0xFF5865F2),
               url: _discordUrl,
-              autofocus: false,
+              autofocus: isTv, // only button: gets D-pad focus on TV
               isTv: isTv,
             ),
             const SizedBox(height: 6),
